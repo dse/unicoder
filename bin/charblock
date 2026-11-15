@@ -11,6 +11,18 @@ use lib dirname(__FILE__) . "/../lib";
 use Unicoder::AdobeGlyphNames qw(get_glyph_name);
 use Unicoder::Print qw(char_line_as_string print_char_as_string);
 
+my %GC_NON_PRINTING = (
+    "Control" => 1,             # e.g., U+0007 BELL
+    "Line_Separator" => 1,      # U+2028 LINE SEPARATOR
+    "Paragraph_Separator" => 1, # U+2029 PARAGRAPH SEPARATOR
+    "Surrogate" => 1,           # e.g., U+D800
+    "Space_Separator" => 1,     # e.g., U+202F NARROW NO-BREAK SPACE
+    "Format" => 1,              # e.g., U+00AD SOFT HYPHEN
+    "Private_Use" => 1,         # e.g., U+102345
+    "Unassigned" => 1,          # e.g., U+34567
+    # "Other_Symbol" => 1,        # e.g., U+FFFD
+);
+
 our %CONTROL = (
     0x0000 => { abbr => ['NUL'] },
     0x0001 => { abbr => ['SOH'] },
@@ -186,101 +198,128 @@ our @block_names = sort { $charblocks->{$a}[0][0] - $charblocks->{$b}[0][0] } ke
 
 our $encoder;
 
-my $arg = join(" ", @ARGV);
-my $block = find_charblock($arg);
-die("no such block: $arg\n") if !$block;
-printf("# %s %s %s\n", $block->[0][2], u($block->[0][0]), u($block->[0][1]));
-my @json_array;
+$" = ", ";
 
-my %GC_NON_PRINTING = (
-    "Control" => 1,             # e.g., U+0007 BELL
-    "Line_Separator" => 1,      # U+2028 LINE SEPARATOR
-    "Paragraph_Separator" => 1, # U+2029 PARAGRAPH SEPARATOR
-    "Surrogate" => 1,           # e.g., U+D800
-    "Space_Separator" => 1,     # e.g., U+202F NARROW NO-BREAK SPACE
-    "Format" => 1,              # e.g., U+00AD SOFT HYPHEN
-    "Private_Use" => 1,         # e.g., U+102345
-    "Unassigned" => 1,          # e.g., U+34567
-    # "Other_Symbol" => 1,        # e.g., U+FFFD
-);
-
-if ($table) {
-    my $start = $block->[0][0];
-    my $end = $block->[0][1];
-    my $start_row = int($start / 16);
-    my $end_row = int($end / 16);
-    print("         0 1 2 3 4 5 6 7 8 9 A B C D E F\n");
-    for (my $row = $start_row; $row <= $end_row; $row += 1) {
-        printf("%-8s", u($row * 16));
-        for (my $col = 0; $col < 16; $col += 1) {
-            my $codepoint = $row * 16 + $col;
-            my $charinfo = charinfo($codepoint);
-            if (!defined $charinfo) {
-                print(" -");
-                next;
+our @arg;
+for (my $i = 0; $i < scalar @ARGV; ++$i) {
+    my $arg = $ARGV[$i];
+    if ($i == 0) {
+        push(@arg, $ARGV[$i]);
+    } else {
+        my $prev_arg = $ARGV[$i - 1];
+        if ($arg eq ";") {
+            if ($prev_arg eq ";") {
+                # new argument already forced
+            } else {
+                # force new argument
+                push(@arg, "");
             }
-            my $general_category = charprop($codepoint, "General Category");
-            if ($GC_NON_PRINTING{$general_category}) {
-                print(" -");
-                next;
+        } elsif ($prev_arg =~ m{^u\+?[0-9a-f]{4,}$}i ||
+                 $arg      =~ m{^u\+?[0-9a-f]{4,}$}i ||
+                 $prev_arg =~ m{^0x[0-9a-f]{2,}$}i ||
+                 $arg      =~ m{^0x[0-9a-f]{2,}$}i) {
+            # either previous arg or this arg is a point;
+            # start new argument
+            if ($arg[-1] eq "") {
+                $arg[-1] .= $arg;
+            } else {
+                push(@arg, $arg);
             }
-            printf(" %s", chr($codepoint));
-        }
-        print("\n");
-    }
-    print("         0 1 2 3 4 5 6 7 8 9 A B C D E F\n");
-} else {
-    for (my $codepoint = $block->[0][0]; $codepoint <= $block->[0][1]; $codepoint += 1) {
-        my $charinfo = charinfo($codepoint);
-        my $charname = $charinfo->{name};
-        for ($charname) {
-            $_ = undef if defined $_ && !/\S/;
-        }
-        if ($json) {
-            $encoder //= JSON::XS->new()->ascii(1)->canonical(1)->pretty(1);
-            push(@json_array, $charinfo);
-            next;
-        }
-        if (defined $format) {
-            my %char = (
-                u => sprintf("%-8s", u($codepoint)),
-                n => $charinfo->{name},
-                N => $charname,
-                d => $codepoint,
-                c => print_char_as_string($codepoint),
-            );
-            print(stringf($format, %char));
-            print("\n");
-        } elsif ($startchar) {
-            printf("STARTCHAR %s\n", get_glyph_name($codepoint));
-            printf("ENCODING %d\n", $codepoint);
-            printf("COMMENT %s %s\n", u($codepoint), $charname);
-            printf("ENDCHAR\n");
-        } elsif ($allchar) {
-            printf("STARTCHAR %s\n", get_glyph_name($codepoint));
-            printf("ENCODING %d\n", $codepoint);
-            printf("COMMENT %s %s\n", u($codepoint), $charname);
-            printf("^       ^\n");
-            printf("|       |\n");
-            printf("|       |\n");
-            printf("|       |\n");
-            printf("|       |\n");
-            printf("|       |\n");
-            printf("+       +\n");
-            printf("|       |\n");
-            printf("ENDCHAR\n");
+        } elsif ($prev_arg eq ";") {
+            # append to new, blank argument
+            $arg[-1] .= $arg;
         } else {
-            printf("%s\n", char_line_as_string($codepoint,
-                                               octal => $octal,
-                                               decimal => $decimal,
-                                               adobe => $adobe,
-                                               print_char => $print_char,
-                                               print_gc => $print_gc,
-                                               print_category => $print_category));
+            # append to new, non-blank argument
+            $arg[-1] .= $arg;
         }
     }
 }
 
+@arg = grep { $_ ne "" } @arg;
+
+my @json_array;
+
+foreach my $arg (@arg) {
+    my $block = find_charblock($arg);
+    die("no such block: $arg\n") if !$block;
+    printf("# %s %s %s\n", $block->[0][2], u($block->[0][0]), u($block->[0][1]));
+    if ($table) {
+        my $start = $block->[0][0];
+        my $end = $block->[0][1];
+        my $start_row = int($start / 16);
+        my $end_row = int($end / 16);
+        print("         0 1 2 3 4 5 6 7 8 9 A B C D E F\n");
+        for (my $row = $start_row; $row <= $end_row; $row += 1) {
+            printf("%-8s", u($row * 16));
+            for (my $col = 0; $col < 16; $col += 1) {
+                my $codepoint = $row * 16 + $col;
+                my $charinfo = charinfo($codepoint);
+                if (!defined $charinfo) {
+                    print(" -");
+                    next;
+                }
+                my $general_category = charprop($codepoint, "General Category");
+                if ($GC_NON_PRINTING{$general_category}) {
+                    print(" -");
+                    next;
+                }
+                printf(" %s", chr($codepoint));
+            }
+            print("\n");
+        }
+        print("         0 1 2 3 4 5 6 7 8 9 A B C D E F\n");
+    } else {
+        for (my $codepoint = $block->[0][0]; $codepoint <= $block->[0][1]; $codepoint += 1) {
+            my $charinfo = charinfo($codepoint);
+            my $charname = $charinfo->{name};
+            for ($charname) {
+                $_ = undef if defined $_ && !/\S/;
+            }
+            if ($json) {
+                $encoder //= JSON::XS->new()->ascii(1)->canonical(1)->pretty(1);
+                push(@json_array, $charinfo);
+                next;
+            }
+            if (defined $format) {
+                my %char = (
+                    u => sprintf("%-8s", u($codepoint)),
+                    n => $charinfo->{name},
+                    N => $charname,
+                    d => $codepoint,
+                    c => print_char_as_string($codepoint),
+                    );
+                print(stringf($format, %char));
+                print("\n");
+            } elsif ($startchar) {
+                printf("STARTCHAR %s\n", get_glyph_name($codepoint));
+                printf("ENCODING %d\n", $codepoint);
+                printf("COMMENT %s %s\n", u($codepoint), $charname);
+                printf("ENDCHAR\n");
+            } elsif ($allchar) {
+                printf("STARTCHAR %s\n", get_glyph_name($codepoint));
+                printf("ENCODING %d\n", $codepoint);
+                printf("COMMENT %s %s\n", u($codepoint), $charname);
+                printf("^       ^\n");
+                printf("|       |\n");
+                printf("|       |\n");
+                printf("|       |\n");
+                printf("|       |\n");
+                printf("|       |\n");
+                printf("+       +\n");
+                printf("|       |\n");
+                printf("ENDCHAR\n");
+            } else {
+                printf("%s\n", char_line_as_string($codepoint,
+                                                   octal => $octal,
+                                                   decimal => $decimal,
+                                                   adobe => $adobe,
+                                                   print_char => $print_char,
+                                                   print_gc => $print_gc,
+                                                   print_category => $print_category));
+            }
+        }
+    }
+}
 if ($json) {
     print($encoder->encode(\@json_array));
 }
