@@ -27,7 +27,17 @@ Getopt::Long::GetOptions(
     'U|unicode-hex' => sub {
         $format = $FORMAT_U;
     },
-) or die(":-(");
+    'h|help' => sub { usage(); exit(0); },
+) or die("Type '$0 --help' for help.\n");
+
+sub usage { print(<<"END"); }
+charblocks [OPTION ...]
+    -f, --printf=FORMAT
+    -c, --counts
+    -d, --decimal
+    -x, --hexadecimal
+    -U, --unicode-hex
+END
 
 my $charblocks = charblocks();
 my @block_names = sort { $charblocks->{$a}->[0]->[0] -
