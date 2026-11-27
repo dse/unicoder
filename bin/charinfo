@@ -6,24 +6,62 @@ use Unicode::UCD qw(charinfo charprops_all prop_aliases prop_value_aliases);
 use JSON::XS;
 use charnames qw();
 use Getopt::Long;
-use File::Basename qw(dirname);
+use File::Basename qw(dirname basename);
+binmode(STDOUT, ":utf8");
+
+use FindBin qw($Bin);
+use lib "$Bin/../lib";
+use Unicoder::Print qw(char_line_as_string);
+
+our $PROGNAME = basename($0);
+$PROGNAME =~ s{\.pl$}{};
 
 use lib dirname(__FILE__) . "/../lib";
 use Unicoder::AdobeGlyphNames qw(get_glyph_name);
 
 my $J = JSON::XS->new();
 
+# for charinfo
 our $verbose = 0;
 our $props = 0;
 
-Getopt::Long::Configure('gnu_getopt');
-Getopt::Long::GetOptions(
-    'v|verbose+' => \$verbose,
-    'p|props' => \$props,
-    'help|?' => sub { usage(); exit(0); },
-) or die("Type 'charinfo --help' for help.\n");
+# for charname
+our $print_char = 0;
+our $print_category = 0;
+our $print_gc = 0;
+our $decimal;
+our $hexadecimal;
+our $octal;
+our $adobe;
 
-sub usage { print(<<"EOF"); }
+if ($PROGNAME eq "charinfo") {
+    Getopt::Long::Configure('gnu_getopt');
+    Getopt::Long::GetOptions(
+        'v|verbose+' => \$verbose,
+        'p|props'    => \$props,
+        'help|?' => sub {
+            charinfo_usage(); exit(0);
+        },
+    ) or die("Type 'charinfo --help' for help.\n");
+} elsif ($PROGNAME eq "charname") {
+    Getopt::Long::Configure('gnu_getopt');
+    Getopt::Long::GetOptions(
+        'k|category|print-category' => \$print_category,
+        'gc'                        => \$print_gc,
+        'c|char|print-char'         => \$print_char,
+        'd|decimal'                 => \$decimal,
+        'x|hexadecimal'             => \$hexadecimal,
+        'o|octal'                   => \$octal,
+        'A|adobe'                   => \$adobe,
+        'help|?' => sub {
+            charname_usage(); exit(0);
+        },
+    ) or die("Type 'charname --help' for help.\n");
+} else {
+    die("Not designed to be invoked as $PROGNAME.\n");
+}
+
+sub charinfo_usage { print(<<"EOF"); }
 charinfo [-v|--verbose] [-p|--props] <codepoint>
                                      "<character>"
                                      <charname>
@@ -36,6 +74,23 @@ examples:
     charinfo "LATIN CAPITAL LETTER A"   # character name in quotes
     charinfo LATIN CAPITAL LETTER A     # or without them
     charinfo latinCapitalLetterA        # space, case, punctuation optional
+EOF
+
+sub charname_usage { print(<<"EOF"); }
+charname [OPTION ...] <codepoint>
+                      "<character>"
+    -c, --char      Display characters.
+    -k, --category  Display Unicode general category names.
+        --gc        Display Unicode genearl category abbreviations.
+    -d, --decimal   Print decimal codes.
+    -o, --octal     Print octal codes.
+    -A, --adobe     Print Adobe glyph names.
+examples:
+    charname U+0041                     # hexadecimal
+    charname 0x0041                     # "
+    charname 0101                       # octal (start with 0)
+    charname 65                         # decimal
+    charname A                          # single character
 EOF
 
 my $db;
@@ -69,24 +124,33 @@ if (defined $adobe_glyph_name) {
     $char->{_adobe_glyph_name} = $adobe_glyph_name;
 }
 
-if ($props || $verbose) {
-    my $charprops = charprops_all(hex($char->{code}));
-    if (defined $charprops) {
-        $char->{props} = $charprops;
-        if (($verbose && $props) || $verbose >= 2) {
-            # include property name and value aliases
-            foreach my $propname (keys %$charprops) {
-                my $propvalue = $charprops->{$propname};
-                my @prop_name_aliases  = grep { $_ ne $propname  } prop_aliases($propname);
-                my @prop_value_aliases = grep { $_ ne $propvalue } prop_value_aliases($propname, $propvalue);
-                $charprops->{$propname} =
-                  [$propvalue, [@prop_name_aliases], [@prop_value_aliases]];
+if ($PROGNAME eq "charinfo") {
+    if ($props || $verbose) {
+        my $charprops = charprops_all(hex($char->{code}));
+        if (defined $charprops) {
+            $char->{props} = $charprops;
+            if (($verbose && $props) || $verbose >= 2) {
+                # include property name and value aliases
+                foreach my $propname (keys %$charprops) {
+                    my $propvalue = $charprops->{$propname};
+                    my @prop_name_aliases  = grep { $_ ne $propname  } prop_aliases($propname);
+                    my @prop_value_aliases = grep { $_ ne $propvalue } prop_value_aliases($propname, $propvalue);
+                    $charprops->{$propname} =
+                        [$propvalue, [@prop_name_aliases], [@prop_value_aliases]];
+                }
             }
         }
     }
+    print(JSON->new()->pretty(1)->canonical(1)->ascii(1)->encode($char));
+} elsif ($PROGNAME eq "charname") {
+    printf("%s\n", char_line_as_string(hex($char->{code}),
+                                       print_char => $print_char,
+                                       print_gc => $print_gc,
+                                       print_category => $print_category,
+                                       octal => $octal,
+                                       decimal => $decimal,
+                                       adobe => $adobe));
 }
-
-print(JSON->new()->pretty(1)->canonical(1)->ascii(1)->encode($char));
 
 sub find_charinfo {
     my ($query) = @_;
