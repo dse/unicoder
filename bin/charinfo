@@ -33,6 +33,7 @@ our $decimal;
 our $hexadecimal;
 our $octal;
 our $adobe;
+our $name_only;
 
 if ($PROGNAME eq "charinfo") {
     Getopt::Long::Configure('gnu_getopt');
@@ -53,6 +54,7 @@ if ($PROGNAME eq "charinfo") {
         'x|hexadecimal'             => \$hexadecimal,
         'o|octal'                   => \$octal,
         'A|adobe'                   => \$adobe,
+        'n|name|name-only'          => \$name_only,
         'help|?' => sub {
             charname_usage(); exit(0);
         },
@@ -85,6 +87,7 @@ charname [OPTION ...] <codepoint>
     -d, --decimal   Print decimal codes.
     -o, --octal     Print octal codes.
     -A, --adobe     Print Adobe glyph names.
+    -n, --name      Print current Unicode character name only
 examples:
     charname U+0041                     # hexadecimal
     charname 0x0041                     # "
@@ -143,13 +146,17 @@ if ($PROGNAME eq "charinfo") {
     }
     print(JSON->new()->pretty(1)->canonical(1)->ascii(1)->encode($char));
 } elsif ($PROGNAME eq "charname") {
-    printf("%s\n", char_line_as_string(hex($char->{code}),
-                                       print_char => $print_char,
-                                       print_gc => $print_gc,
-                                       print_category => $print_category,
-                                       octal => $octal,
-                                       decimal => $decimal,
-                                       adobe => $adobe));
+    if ($name_only) {
+        printf("%s\n", $char->{name});
+    } else {
+        printf("%s\n", char_line_as_string(hex($char->{code}),
+                                           print_char => $print_char,
+                                           print_gc => $print_gc,
+                                           print_category => $print_category,
+                                           octal => $octal,
+                                           decimal => $decimal,
+                                           adobe => $adobe));
+    }
 }
 
 sub find_charinfo {
