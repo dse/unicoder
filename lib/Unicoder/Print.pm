@@ -55,9 +55,17 @@ sub char_line_as_string {
     }
 
     if (defined $charname && defined $charname10) {
-        $str .= sprintf("  %s (%s)", $charname, $charname10);
+        if ($charname eq "<control>") {
+            $str .= sprintf("  %s (%s)", $charname, $charname10);
+        } else {
+            $str .= sprintf("  %s", $charname);
+        }
     } elsif (defined $charname) {
-        $str .= sprintf("  %s", $charname);
+        if ($charname eq "<control>" && defined $charname10) {
+            $str .= sprintf("  %s (%s)", $charname, $charname10);
+        } else {
+            $str .= sprintf("  %s", $charname);
+        }
     } elsif (defined $charname10) {
         $str .= sprintf("  (%s)", $charname10);
     } else {
